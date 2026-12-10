@@ -41,8 +41,17 @@ const problems = [];
 page.on('console', msg => { if (msg.type() === 'error') problems.push(`console: ${msg.text()}`); });
 page.on('pageerror', err => problems.push(`pageerror: ${err.message}`));
 await page.waitForSelector('.app');
+// The app follows the system language on first run; the checks below are written for the Chinese UI.
+const systemLang = await page.evaluate(() => document.documentElement.lang);
+await page.evaluate(() => localStorage.setItem('starmap.settings', JSON.stringify({ lang: 'zh-TW' })));
+await page.reload();
+await page.waitForSelector('.app');
 const shot = name => page.screenshot({ path: path.join(outDir, `${name}.png`) });
 const count = sel => page.locator(sel).count();
+// Effects (highlighting, closing a dialog) land a moment after the state change, and noticeably later
+// when the window is in the background - so assertions about them wait instead of sampling once.
+const until = (fn, arg, timeout = 8000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
+const dialogsClosed = () => until(() => !document.querySelector('dialog[open]'));
 const text = async sel => (await page.locator(sel).first().textContent())?.trim() || '';
 const setWindow = (width, height) => app.evaluate(({ BrowserWindow }, size) => {
   const w = BrowserWindow.getAllWindows()[0];
@@ -124,7 +133,7 @@ await step('map interaction', async () => {
   const seen = await page.evaluate(pid => { const n = document.querySelector(`.node[data-id="${pid}"] .node-hit`).getBoundingClientRect(); const top = document.elementFromPoint(n.left + n.width / 2, n.top + n.height / 2); return { details: document.querySelector('[data-details]')?.dataset.details || null, under: `${top?.tagName}.${top?.getAttribute('class')}`, owner: top?.closest('.node')?.dataset.id || null, inner: [innerWidth, innerHeight] }; }, id);
   ok('map: clicking a circle opens its details', opened, opened ? '' : JSON.stringify({ id, ...seen }));
   ok('map: the same paper is highlighted in the list', (await page.locator(`.paper-item.is-selected`).getAttribute('data-paper')) === id);
-  ok('map: its neighbourhood is emphasised', (await count('.node.is-faded')) > 0 && (await count('.edge.is-hot')) > 0);
+  ok('map: its neighbourhood is emphasised', await until(() => document.querySelectorAll('.node.is-faded').length > 0 && document.querySelectorAll('.edge.is-hot').length > 0));
   ok('map: similarity breakdown is shown', (await count('.parts .meter')) === 2);
   await page.mouse.move(5, 5);
   await shot('04-node-selected');
@@ -155,7 +164,7 @@ await step('list, tabs and table', async () => {
   await page.waitForSelector('.count-pill');
   ok('prior works: listed with counts', (await count('.paper-item')) > 0);
   await page.locator('.paper-item').first().click();
-  ok('prior works: selecting one highlights the map papers that cite it', (await count('.node.is-focus')) >= 2, `${await count('.node.is-focus')} highlighted`);
+  ok('prior works: selecting one highlights the map papers that cite it', await until(() => document.querySelectorAll('.node.is-focus').length >= 2), `${await count('.node.is-focus')} highlighted`);
   ok('prior works: details list those papers', (await count('.mini-item')) >= 2);
   await shot('05-prior-works');
   await page.click('[data-tab="derivative"]');
@@ -177,15 +186,15 @@ await step('filters', async () => {
   await page.click('[data-dropdown="filters"] > button');
   await page.fill('[data-filter="text"]', 'review');
   await page.waitForSelector('.graph-badge');
+  await until(() => document.querySelectorAll('.node.is-dimmed').length > 0);
   const dimmed = await count('.node.is-dimmed');
   ok('filters: non-matching papers are dimmed', dimmed > 0 && dimmed < 40, `${dimmed} dimmed`);
   ok('filters: the list only shows matches', (await count('.paper-item')) === 40 - dimmed);
   await page.fill('[data-filter="yearMin"]', '2015');
-  ok('filters: a year limit narrows further', (await count('.node.is-dimmed')) >= dimmed);
+  ok('filters: a year limit narrows further', await until(n => document.querySelectorAll('.node.is-dimmed').length >= n, dimmed));
   await page.keyboard.press('Escape');
   await page.click('[data-action="clear-filters"]');
-  await page.waitForFunction(() => !document.querySelector('.graph-badge'), null, { timeout: 5000 }).catch(() => {});
-  ok('filters: clearing restores everything', (await count('.node.is-dimmed')) === 0 && (await count('.graph-badge')) === 0);
+  ok('filters: clearing restores everything', await until(() => document.querySelectorAll('.node.is-dimmed').length === 0 && !document.querySelector('.graph-badge')));
 });
 
 await step('export', async () => {
@@ -221,6 +230,7 @@ await step('settings, language and theme', async () => {
   ok('settings: dark theme applies', (await page.evaluate(() => document.documentElement.dataset.theme)) === 'dark');
   ok('settings: the recent-papers option is on by default', await page.locator('[data-setting="includeRecent"]').isChecked());
   await page.click('[data-action="settings-done"]');
+  await dialogsClosed();
   await page.waitForTimeout(350);
   const fills = await page.$$eval('.node-core', els => new Set(els.map(e => e.getAttribute('fill'))).size);
   ok('settings: the map is recoloured for the dark surface', fills > 3);
@@ -230,10 +240,12 @@ await step('settings, language and theme', async () => {
   ok('about: explains the method and lists shortcuts', (await count('dialog[open] kbd')) >= 5);
   await shot('08-about-dark-en');
   await page.keyboard.press('Escape');
+  await dialogsClosed();
   await page.click('[data-action="settings"]');
   await page.selectOption('[data-setting="lang"]', 'zh-TW');
   await page.locator('[data-setting="theme-light"]').check({ force: true });
   await page.click('[data-action="settings-done"]');
+  await dialogsClosed();
   ok('settings: language and theme switch back', (await text('[data-tab="prior"] .tab-label')) === '先驅研究' && (await page.evaluate(() => document.documentElement.dataset.theme)) === 'light');
 });
 
@@ -318,6 +330,7 @@ await step('narrow window', async () => {
 });
 
 ok('no errors were logged by the page', problems.length === 0, problems.slice(0, 3).join(' | '));
+console.log(`first-run interface language on this machine: ${systemLang}`);
 await app.close();
 
 const failed = results.filter(r => !r.pass);
