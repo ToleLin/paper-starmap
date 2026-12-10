@@ -1,0 +1,16 @@
+# dependencies and caches
+node_modules/
+.cache/
+.tmp/
+.dev/
+.dev-check/
+
+# build output
+app/
+dist/
+release/*.exe
+release/*.zip
+
+# local tooling
+.claude/
+*.log

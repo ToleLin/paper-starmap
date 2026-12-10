@@ -1,0 +1,40 @@
+{
+  "name": "paper-starmap",
+  "productName": "Paper Starmap",
+  "version": "1.0.0",
+  "description": "文獻星圖 Paper Starmap — 以引用關係探索相似論文的視覺化圖譜",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "author": "Paper Starmap",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "node scripts/build.mjs",
+    "test": "node --test \"test/*.test.mjs\"",
+    "start": "node scripts/build.mjs && electron app",
+    "icons": "node scripts/make-icons.mjs",
+    "pack:win": "node scripts/pack-win.mjs",
+    "pack:mac": "node scripts/pack-mac.mjs",
+    "e2e": "node scripts/e2e/run.mjs"
+  },
+  "devDependencies": {
+    "@anthropic-ai/sdk": "1.19.0",
+    "@electron/asar": "4.3.4",
+    "@preact/signals": "2.11.4",
+    "d3-color": "3.1.1",
+    "d3-drag": "3.0.1",
+    "d3-force": "3.0.1",
+    "d3-interpolate": "3.0.2",
+    "d3-selection": "3.0.1",
+    "d3-transition": "3.0.2",
+    "d3-zoom": "3.0.1",
+    "electron": "45.7.0",
+    "electron-builder": "26.18.1",
+    "esbuild": "0.28.2",
+    "playwright-core": "1.65.2",
+    "plist": "3.1.0",
+    "preact": "10.29.8",
+    "yauzl": "3.4.0",
+    "yazl": "3.3.1"
+  }
+}
