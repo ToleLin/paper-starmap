@@ -165,6 +165,10 @@ export function rebuildCurrent() {
 }
 
 // ---------------------------------------------------------------------------------- graphs
+/** Ids of graphs that live in the history. Only those are written back when their layout or notes change;
+ *  a graph that was merely opened (the bundled sample) stays out of the history. */
+const persisted = new Set();
+
 export async function refreshLibrary() {
   S.library.value = await db.listGraphs();
 }
@@ -186,6 +190,7 @@ export async function showGraph(g, { save = false } = {}) {
   });
   if (save) {
     await db.saveGraph(g);
+    persisted.add(g.id);
     await refreshLibrary();
   }
 }
@@ -198,6 +203,7 @@ export async function openSavedGraph(id) {
     return;
   }
   try {
+    persisted.add(id);
     await showGraph(sanitizeGraph(stored));
   } catch {
     S.toast(t('errors.BAD_FILE'), { kind: 'error' });
@@ -205,6 +211,7 @@ export async function openSavedGraph(id) {
 }
 
 export async function deleteSavedGraph(id) {
+  persisted.delete(id);
   await db.deleteGraph(id);
   await refreshLibrary();
   if (S.graph.value?.id === id && S.view.value !== 'graph') S.graph.value = null;
@@ -212,6 +219,7 @@ export async function deleteSavedGraph(id) {
 }
 
 export async function clearLibrary() {
+  persisted.clear();
   await db.clearGraphs();
   await refreshLibrary();
   S.toast(t('history.cleared'));
@@ -227,6 +235,7 @@ export function rememberLayout(graphId, positions) {
     if (p) { n.x = p[0]; n.y = p[1]; }
   }
   clearTimeout(layoutTimer);
+  if (!persisted.has(g.id)) return;
   layoutTimer = setTimeout(() => { db.saveGraph(g).then(refreshLibrary).catch(() => {}); }, 600);
 }
 
@@ -303,7 +312,7 @@ export async function requestGuide(paper) {
     const live = S.graph.peek();
     if (live && live.id === g.id) {
       live.notes = { ...(live.notes || {}), [paper.id]: { text: result.text, model: result.model || '', lang: s.lang, at: new Date().toISOString() } };
-      db.saveGraph(live).catch(() => {});
+      if (persisted.has(live.id)) db.saveGraph(live).catch(() => {});
     }
     batch(() => { S.guide.value = null; S.notesVersion.value += 1; });
   } else if (result?.code === 'ABORTED') {

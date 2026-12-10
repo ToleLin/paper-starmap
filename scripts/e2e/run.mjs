@@ -73,6 +73,10 @@ await step('home screen', async () => {
   ok('home: the bundled sample starmap opens without a network', (await count('.node')) === 40 && (await count('.node.is-origin')) === 1);
   await page.click('[data-action="help-dismiss"]');
   await shot('01b-sample-real-data');
+  await page.waitForTimeout(1200); // longer than the layout auto-save delay
+  await page.click('.brand');
+  await page.waitForSelector('.home');
+  ok('home: opening the sample does not add it to the history', (await count('[data-recent]')) === 0);
   await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('starmap.settings') || '{}'); delete s.showHelpOnFirstGraph; localStorage.setItem('starmap.settings', JSON.stringify(s)); });
   await page.reload();
   await page.waitForSelector('.home');
