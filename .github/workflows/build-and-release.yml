@@ -1,0 +1,133 @@
+# On every push to main: build the Windows installer + portable exe on Windows and the Mac
+# package on an Apple-silicon Mac, start each of them for real, run the end-to-end test against
+# the packaged apps, and - only if everything passed - publish the three files as the rolling
+# "latest" release.
+name: build-and-release
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-and-release
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Use a desktop-sized screen for the interface tests
+        continue-on-error: true
+        shell: pwsh
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - name: Build the installer and the portable exe
+        run: node scripts/pack-win.mjs
+      - name: Start each package for real (unpacked, portable, installer)
+        run: node scripts/check-packages.mjs
+      - name: End-to-end test against the packaged app
+        shell: bash
+        run: |
+          status=0
+          node scripts/e2e/run.mjs --exe "dist/win-unpacked/Paper Starmap.exe" > e2e-win.log 2>&1 || status=$?
+          cat e2e-win.log
+          echo "::notice title=win-e2e::$(grep 'checks passed' e2e-win.log | tail -n 1)"
+          { grep '^FAIL' e2e-win.log || true; } | head -n 12 | while IFS= read -r line; do echo "::warning title=win-e2e-fail::${line}"; done
+          exit $status
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          if-no-files-found: error
+          path: |
+            release/PaperStarmap-*-win-x64-setup.exe
+            release/PaperStarmap-*-win-x64-portable.exe
+
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Machine
+        run: echo "::notice title=machine::$(uname -m) / macOS $(sw_vers -productVersion) / $(sysctl -n machdep.cpu.brand_string)"
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - name: Build the Mac package (same repack path as on Windows)
+        run: node scripts/pack-mac.mjs
+      - name: Unpack it the way a Mac user would
+        run: |
+          mkdir -p out
+          ditto -x -k release/PaperStarmap-*-mac-arm64.zip out
+          file "out/Paper Starmap.app/Contents/MacOS/Paper Starmap"
+      - name: Launch the repacked app
+        run: |
+          set -o pipefail
+          STARMAP_SMOKE_OUT="$PWD/out/smoke.json" STARMAP_MOCK=1 STARMAP_USER_DATA="$PWD/out/userdata" \
+            "out/Paper Starmap.app/Contents/MacOS/Paper Starmap" 2>&1 | tail -n 20
+          cat out/smoke.json
+      - name: End-to-end test against the packaged app
+        run: |
+          status=0
+          node scripts/e2e/run.mjs --exe "out/Paper Starmap.app/Contents/MacOS/Paper Starmap" > out/e2e.log 2>&1 || status=$?
+          cat out/e2e.log
+          echo "::notice title=mac-e2e::$(grep 'checks passed' out/e2e.log | tail -n 1)"
+          { grep '^FAIL' out/e2e.log || true; } | head -n 12 | while IFS= read -r line; do echo "::warning title=mac-e2e-fail::${line}"; done
+          exit $status
+      - name: Ad-hoc sign, check that it still starts, and zip it for release
+        run: |
+          set -o pipefail
+          codesign --force --deep --sign - "out/Paper Starmap.app"
+          codesign --verify --deep --strict "out/Paper Starmap.app"
+          STARMAP_SMOKE_OUT="$PWD/out/smoke-signed.json" STARMAP_MOCK=1 STARMAP_USER_DATA="$PWD/out/userdata2" \
+            "out/Paper Starmap.app/Contents/MacOS/Paper Starmap" 2>&1 | tail -n 5
+          cat out/smoke-signed.json
+          mkdir -p signed
+          name="$(basename release/PaperStarmap-*-mac-arm64.zip)"
+          ditto -c -k --keepParent "out/Paper Starmap.app" "signed/${name}"
+          ls -la signed
+          echo "::notice title=mac-package::${name} ad-hoc signed, signature verifies, app starts"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          if-no-files-found: error
+          path: signed/PaperStarmap-*-mac-arm64.zip
+
+  publish:
+    needs: [windows, mac]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Publish the rolling "latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp "release/使用說明.md" assets/PaperStarmap-guide-zh-TW.md
+          ls -la assets
+          {
+            cat .github/release-notes.md
+            printf '\n建置來源：commit `%s`（%s UTC）\n' "${GITHUB_SHA::7}" "$(date -u '+%Y-%m-%d %H:%M')"
+          } > notes.md
+          gh release delete latest --yes --cleanup-tag 2>/dev/null || true
+          sleep 3
+          gh release create latest assets/* --target "$GITHUB_SHA" --title "文獻星圖 Paper Starmap（最新版）" --notes-file notes.md
+          echo "::notice title=release::$(gh release view latest --json url --jq .url)"

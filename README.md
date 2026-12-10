@@ -1,7 +1,7 @@
 # 文獻星圖 Paper Starmap
 
 桌面程式（Electron）：輸入一篇論文，從引用關係找出最相近的數十篇論文並畫成圖。
-使用方式見 [release/使用說明.md](release/使用說明.md)。
+使用方式見 [release/使用說明.md](release/使用說明.md)；安裝檔在 [Releases](../../releases/latest) 下載。
 
 ## 重新建置
 
@@ -46,5 +46,10 @@ electron-builder 不允許在 Windows 上建 macOS 版，一般帳號也沒有�
 所有執行檔、框架與符號連結原封不動，因此原本的 ad-hoc 簽章仍然有效。`validate.mjs` 再獨立檢查 45 項。
 沒有 Apple 開發者簽章與公證，下載後第一次開啟要先 `xattr -cr`。
 
-每次推送到 main，`.github/workflows/mac-check.yml` 會在 GitHub 的 M 系列 Mac 上重做這個封裝、實際啟動程式並跑完整的端對端測試，
-另外產生一份 ad-hoc 簽章過的 zip（在該次執行頁面的 Artifacts 下載）。
+## 自動建置與發布
+
+每次推送到 main，`.github/workflows/build-and-release.yml` 會：
+
+1. 在 Windows 上打包安裝版與免安裝版，實際啟動、安裝、解除安裝，並對打包後的程式跑完整的端對端測試。
+2. 在 GitHub 的 M 系列 Mac 上重做 Mac 版的封裝，實際啟動並跑同一套端對端測試，再做 ad-hoc 簽章。
+3. 兩邊都通過才把三個檔案發布到 [Releases 的 latest](../../releases/latest)；有任何一項沒過就不發布。
