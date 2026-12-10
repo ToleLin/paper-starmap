@@ -44,4 +44,7 @@ npm run dev                    # 瀏覽器開發模式 http://127.0.0.1:5273/ �
 electron-builder 不允許在 Windows 上建 macOS 版，一般帳號也沒有建立符號連結的權限，所以 `scripts/mac/repack.mjs`
 直接把官方的 `electron-vX-darwin-arm64.zip` 逐項改寫成新的 zip：只改名稱、Info.plist、圖示與 app.asar，
 所有執行檔、框架與符號連結原封不動，因此原本的 ad-hoc 簽章仍然有效。`validate.mjs` 再獨立檢查 45 項。
-沒有 Apple 開發者簽章與公證；尚未在實機驗證。
+沒有 Apple 開發者簽章與公證，下載後第一次開啟要先 `xattr -cr`。
+
+每次推送到 main，`.github/workflows/mac-check.yml` 會在 GitHub 的 M 系列 Mac 上重做這個封裝、實際啟動程式並跑完整的端對端測試，
+另外產生一份 ad-hoc 簽章過的 zip（在該次執行頁面的 Artifacts 下載）。

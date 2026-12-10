@@ -48,12 +48,13 @@ jobs:
           cat out/smoke.json
           echo "::notice title=mac-smoke::$(tr -d '\n' < out/smoke.json)"
       - name: End-to-end test against the packaged app
-        continue-on-error: true
         run: |
-          set -o pipefail
-          node scripts/e2e/run.mjs --exe "out/Paper Starmap.app/Contents/MacOS/Paper Starmap" 2>&1 | tee out/e2e.log || true
-          echo "::notice title=mac-e2e::$(tail -n 1 out/e2e.log)"
-          grep '^FAIL' out/e2e.log | head -n 12 | while IFS= read -r line; do echo "::warning title=mac-e2e-fail::${line}"; done
+          status=0
+          node scripts/e2e/run.mjs --exe "out/Paper Starmap.app/Contents/MacOS/Paper Starmap" > out/e2e.log 2>&1 || status=$?
+          cat out/e2e.log
+          echo "::notice title=mac-e2e::$(grep 'checks passed' out/e2e.log | tail -n 1)"
+          { grep '^FAIL' out/e2e.log || true; } | head -n 12 | while IFS= read -r line; do echo "::warning title=mac-e2e-fail::${line}"; done
+          exit $status
       - name: Ad-hoc sign and zip again
         if: always()
         run: |
